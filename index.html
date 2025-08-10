@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>本地文件在线预览</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdn.jsdelivr.net/npm/font-awesome@4.7.0/css/font-awesome.min.css" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+    
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        primary: '#3B82F6',
+                        secondary: '#10B981',
+                        neutral: '#64748B',
+                    },
+                    fontFamily: {
+                        sans: ['Inter', 'system-ui', 'sans-serif'],
+                    },
+                }
+            }
+        }
+    </script>
+    
+    <style type="text/tailwindcss">
+        @layer utilities {
+            .content-auto {
+                content-visibility: auto;
+            }
+            .preview-container {
+                @apply border border-gray-200 rounded-lg p-4 mb-6 transition-all duration-300 hover:shadow-md;
+            }
+            .file-info {
+                @apply text-sm text-neutral mb-2;
+            }
+            .preview-image {
+                @apply max-w-full max-h-96 object-contain rounded;
+            }
+            .video-preview {
+                @apply max-w-full max-h-96 rounded;
+            }
+            .audio-preview {
+                @apply w-full my-2;
+            }
+            .text-preview {
+                @apply w-full p-4 bg-gray-50 rounded-lg overflow-auto max-h-96 text-sm;
+            }
+            .zip-preview {
+                @apply w-full p-4 bg-gray-50 rounded-lg overflow-auto max-h-96;
+            }
+        }
+    </style>
+</head>
+<body class="bg-gray-50 min-h-screen">
+    <header class="bg-white shadow-sm py-6">
+        <div class="container mx-auto px-4">
+            <h1 class="text-[clamp(1.5rem,3vw,2.5rem)] font-bold text-gray-800 flex items-center">
+                <i class="fa fa-file-text-o text-primary mr-3"></i>
+                本地文件在线预览
+            </h1>
+            <p class="text-neutral mt-2">无需上传，直接在浏览器中预览本地文件</p>
+        </div>
+    </header>
+
+    <main class="container mx-auto px-4 py-8">
+        <section class="bg-white rounded-xl shadow-sm p-6 mb-8">
+            <h2 class="text-xl font-semibold text-gray-800 mb-4">选择文件</h2>
+            
+            <div class="flex flex-col md:flex-row gap-4">
+                <!-- 拖放区域 -->
+                <div id="dropArea" class="flex-1 border-2 border-dashed border-gray-300 rounded-lg p-8 text-center hover:border-primary transition-colors duration-300">
+                    <i class="fa fa-cloud-upload text-4xl text-gray-400 mb-3"></i>
+                    <p class="text-gray-600 mb-2">拖放文件到此处</p>
+                    <p class="text-sm text-gray-500">或</p>
+                    <label for="fileInput" class="mt-3 inline-block bg-primary text-white px-4 py-2 rounded-lg cursor-pointer hover:bg-primary/90 transition-colors">
+                        <i class="fa fa-folder-open mr-1"></i> 选择文件
+                    </label>
+                    <input type="file" id="fileInput" accept="*" multiple class="hidden">
+                </div>
+                
+                <!-- 支持的文件类型 -->
+                <div class="w-full md:w-64 bg-gray-50 rounded-lg p-4">
+                    <h3 class="font-medium text-gray-700 mb-2">支持的文件类型</h3>
+                    <ul class="text-sm text-gray-600 space-y-1">
+                        <li class="flex items-center"><i class="fa fa-image text-green-500 mr-2"></i> 图片 (JPG, PNG, GIF等)</li>
+                        <li class="flex items-center"><i class="fa fa-file-text text-blue-500 mr-2"></i> 文本 (TXT, HTML, CSS等)</li>
+                        <li class="flex items-center"><i class="fa fa-film text-purple-500 mr-2"></i> 视频 (MP4, WebM等)</li>
+                        <li class="flex items-center"><i class="fa fa-music text-red-500 mr-2"></i> 音频 (MP3, WAV等)</li>
+                        <li class="flex items-center"><i class="fa fa-file-zip-o text-yellow-500 mr-2"></i> 压缩包 (ZIP)</li>
+                    </ul>
+                </div>
+            </div>
+        </section>
+        
+        <!-- 预览区域 -->
+        <section id="previewSection" class="hidden">
+            <h2 class="text-xl font-semibold text-gray-800 mb-4">文件预览</h2>
+            <div id="previewArea" class="space-y-6">
+                <!-- 预览内容将在这里动态生成 -->
+            </div>
+        </section>
+        
+        <!-- 空状态 -->
+        <section id="emptyState" class="text-center py-16">
+            <i class="fa fa-file-o text-6xl text-gray-300 mb-4"></i>
+            <p class="text-gray-500">选择文件后将在这里显示预览内容</p>
+        </section>
+    </main>
+
+    <footer class="bg-white border-t mt-12 py-6">
+        <div class="container mx-auto px-4 text-center text-gray-500 text-sm">
+            <p>本地文件预览工具 - 所有文件均在您的浏览器中处理，不会上传到服务器</p>
+        </div>
+    </footer>
+
+    <script>
+        // 获取DOM元素
+        const fileInput = document.getElementById('fileInput');
+        const dropArea = document.getElementById('dropArea');
+        const previewArea = document.getElementById('previewArea');
+        const previewSection = document.getElementById('previewSection');
+        const emptyState = document.getElementById('emptyState');
+        
+        // 处理文件选择
+        function handleFiles(files) {
+            if (files.length === 0) return;
+            
+            // 显示预览区域，隐藏空状态
+            previewSection.classList.remove('hidden');
+            emptyState.classList.add('hidden');
+            previewArea.innerHTML = '';
+            
+            // 处理每个文件
+            Array.from(files).forEach(file => {
+                const fileContainer = document.createElement('div');
+                fileContainer.className = 'preview-container';
+                
+                // 添加文件信息
+                const fileInfo = document.createElement('div');
+                fileInfo.className = 'file-info flex justify-between items-center';
+                fileInfo.innerHTML = `
+                    <div>
+                        <span class="font-medium">${file.name}</span>
+                        <span class="ml-2 text-xs">(${formatFileSize(file.size)})</span>
+                    </div>
+                    <span class="text-xs px-2 py-1 bg-gray-100 rounded">${file.type || '未知类型'}</span>
+                `;
+                fileContainer.appendChild(fileInfo);
+                
+                // 根据文件类型处理预览
+                if (file.type.startsWith('image/')) {
+                    handleImagePreview(file, fileContainer);
+                } else if (file.type.startsWith('text/') || 
+                          ['.html', '.css', '.js', '.json', '.xml', '.md'].some(ext => file.name.endsWith(ext))) {
+                    handleTextPreview(file, fileContainer);
+                } else if (file.type.startsWith('video/')) {
+                    handleVideoPreview(file, fileContainer);
+                } else if (file.type.startsWith('audio/')) {
+                    handleAudioPreview(file, fileContainer);
+                } else if (file.name.endsWith('.zip')) {
+                    handleZipPreview(file, fileContainer);
+                } else {
+                    handleUnsupportedFile(file, fileContainer);
+                }
+                
+                previewArea.appendChild(fileContainer);
+            });
+        }
+        
+        // 图片预览
+        function handleImagePreview(file, container) {
+            const img = document.createElement('img');
+            img.className = 'preview-image mx-auto';
+            img.alt = file.name;
+            img.src = URL.createObjectURL(file);
+            
+            // 释放URL对象，避免内存泄漏
+            img.onload = function() {
+                URL.revokeObjectURL(img.src);
+            };
+            
+            container.appendChild(img);
+        }
+        
+        // 文本预览
+        function handleTextPreview(file, container) {
+            const pre = document.createElement('pre');
+            pre.className = 'text-preview';
+            pre.textContent = '加载中...';
+            container.appendChild(pre);
+            
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                pre.textContent = e.target.result;
+            };
+            reader.onerror = function() {
+                pre.textContent = '无法读取文件内容';
+            };
+            
+            // 对于大文件，限制读取大小
+            if (file.size > 10 * 1024 * 1024) {
+                pre.textContent = '文件过大，不适合预览';
+                return;
+            }
+            
+            reader.readAsText(file);
+        }
+        
+        // 视频预览
+        function handleVideoPreview(file, container) {
+            const video = document.createElement('video');
+            video.className = 'video-preview mx-auto';
+            video.controls = true;
+            video.src = URL.createObjectURL(file);
+            
+            // 视频元数据加载完成后
+            video.onloadedmetadata = function() {
+                // 释放URL对象
+                URL.revokeObjectURL(video.src);
+            };
+            
+            container.appendChild(video);
+        }
+        
+        // 音频预览
+        function handleAudioPreview(file, container) {
+            const audio = document.createElement('audio');
+            audio.className = 'audio-preview';
+            audio.controls = true;
+            audio.src = URL.createObjectURL(file);
+            
+            // 音频元数据加载完成后
+            audio.onloadedmetadata = function() {
+                // 释放URL对象
+                URL.revokeObjectURL(audio.src);
+            };
+            
+            container.appendChild(audio);
+        }
+        
+        // 压缩包预览
+        function handleZipPreview(file, container) {
+            const div = document.createElement('div');
+            div.className = 'zip-preview';
+            div.innerHTML = '<p>正在解析压缩包内容...</p>';
+            container.appendChild(div);
+            
+            // 对于大压缩包，提示用户
+            if (file.size > 50 * 1024 * 1024) {
+                div.innerHTML = '<p class="text-amber-600">压缩包过大，可能需要较长时间解析或无法解析</p>';
+            }
+            
+            // 使用JSZip解析压缩包
+            JSZip.loadAsync(file)
+                .then(function(zip) {
+                    let content = '<p class="font-medium mb-2">压缩包包含以下文件：</p><ul class="list-disc list-inside space-y-1 text-sm">';
+                    let fileCount = 0;
+                    
+                    zip.forEach(function(relativePath, zipEntry) {
+                        // 限制显示的文件数量，避免UI过载
+                        if (fileCount < 100) {
+                            content += `<li class="${zipEntry.dir ? 'text-blue-600 font-medium' : ''}">
+                                ${zipEntry.dir ? '<i class="fa fa-folder mr-1"></i>' : '<i class="fa fa-file mr-1"></i>'}
+                                ${relativePath}
+                            </li>`;
+                        } else if (fileCount === 100) {
+                            content += '<li class="text-gray-500">... 还有更多文件未显示</li>';
+                        }
+                        fileCount++;
+                    });
+                    
+                    content += `</ul><p class="mt-2 text-xs text-gray-500">共 ${fileCount} 个文件/文件夹</p>`;
+                    div.innerHTML = content;
+                })
+                .catch(function(error) {
+                    div.innerHTML = `<p class="text-red-600">解析压缩包失败：${error.message}</p>`;
+                    console.error('压缩包解析错误:', error);
+                });
+        }
+        
+        // 不支持的文件类型
+        function handleUnsupportedFile(file, container) {
+            const div = document.createElement('div');
+            div.className = 'flex flex-col items-center justify-center p-8 text-center';
+            div.innerHTML = `
+                <i class="fa fa-file-o text-5xl text-gray-300 mb-3"></i>
+                <p class="text-gray-600">不支持预览此类型文件</p>
+                <p class="text-sm text-gray-500 mt-1">${file.name}</p>
+            `;
+            container.appendChild(div);
+        }
+        
+        // 格式化文件大小
+        function formatFileSize(bytes) {
+            if (bytes === 0) return '0 Bytes';
+            const k = 1024;
+            const sizes = ['Bytes', 'KB', 'MB', 'GB'];
+            const i = Math.floor(Math.log(bytes) / Math.log(k));
+            return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
+        }
+        
+        // 事件监听
+        fileInput.addEventListener('change', function(e) {
+            handleFiles(e.target.files);
+        });
+        
+        // 拖放功能
+        ['dragenter', 'dragover', 'dragleave', 'drop'].forEach(eventName => {
+            dropArea.addEventListener(eventName, preventDefaults, false);
+        });
+        
+        function preventDefaults(e) {
+            e.preventDefault();
+            e.stopPropagation();
+        }
+        
+        ['dragenter', 'dragover'].forEach(eventName => {
+            dropArea.addEventListener(eventName, highlight, false);
+        });
+        
+        ['dragleave', 'drop'].forEach(eventName => {
+            dropArea.addEventListener(eventName, unhighlight, false);
+        });
+        
+        function highlight() {
+            dropArea.classList.add('border-primary', 'bg-blue-50');
+        }
+        
+        function unhighlight() {
+            dropArea.classList.remove('border-primary', 'bg-blue-50');
+        }
+        
+        dropArea.addEventListener('drop', function(e) {
+            const dt = e.dataTransfer;
+            const files = dt.files;
+            handleFiles(files);
+        }, false);
+        
+        // 点击拖放区域也触发文件选择
+        dropArea.addEventListener('click', function() {
+            if (!event.target.closest('label')) {
+                fileInput.click();
+            }
+        });
+    </script>
+</body>
+</html>
